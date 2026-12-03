@@ -458,7 +458,7 @@ func commitFilesOnBranch(t *testing.T, repoPath, branch string, files map[string
 func commitEmptyTreeOnBranch(t *testing.T, repoPath, branch string) {
 	t.Helper()
 	ctx := t.Context()
-	treeSha, _, err := gitcmd.NewCommand("mktree").WithDir(repoPath).WithStdinBytes(nil).RunStdString(ctx)
+	treeSha, _, err := gitcmd.NewCommand("mktree").WithDir(repoPath).WithStdinBytes([]byte(nil)).RunStdString(ctx)
 	require.NoError(t, err)
 
 	when := time.Now().Format(time.RFC3339)

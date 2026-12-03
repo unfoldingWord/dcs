@@ -1673,7 +1673,7 @@ func UnpackJSONAttachments(ctx context.Context, release *repo_model.Release) {
 // of attachment objects or a single attachment object.
 func GetAttachmentsFromJSON(attachment *repo_model.Attachment) ([]*repo_model.Attachment, error) {
 	var url string
-	if setting.Attachment.Storage.MinioConfig.ServeDirect {
+	if setting.Attachment.Storage.ServeDirect() {
 		// If we have a signed url (S3, object storage), redirect to this directly.
 		urlObj, err := storage.Attachments.ServeDirectURL(attachment.RelativePath(), attachment.Name, "", nil)
 

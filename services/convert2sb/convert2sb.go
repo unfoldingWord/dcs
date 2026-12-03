@@ -244,8 +244,7 @@ func ForBranch(ctx context.Context, repo *repo_model.Repository, branchName stri
 	// Use PushingEnvironment (not InternalPushingEnvironment) so hooks fire
 	// and Door43Metadata is processed for the new main branch
 	env := repo_module.PushingEnvironment(doer, repo)
-	if err := git.Push(ctx, workDir, git.PushOptions{
-		Remote: gitrepo.RepoLocalPath(repo.CodeStorageRepo()),
+	if err := git.PushFromLocal(ctx, workDir, repo.CodeStorageRepo(), git.PushOptions{
 		Branch: "main",
 		Env:    env,
 	}); err != nil {

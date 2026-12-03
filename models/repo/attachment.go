@@ -35,6 +35,7 @@ type Attachment struct {
 	Name              string             `json:"name"` // DCS: explicit tag required — files.json unmarshals via GOEXPERIMENT=jsonv2 (encoding/json/v2), which matches names case-sensitively
 	DownloadCount     int64              `xorm:"DEFAULT 0"`
 	Size              int64              `xorm:"DEFAULT 0" json:"size"`
+	HashSHA256        string             `xorm:"hash_sha256 VARCHAR(64) NOT NULL DEFAULT ''"` // empty for attachments uploaded before it was recorded
 	CreatedUnix       timeutil.TimeStamp `xorm:"created"`
 	CustomDownloadURL string             `xorm:"-"`
 	/*** DCS Customizations ***/
