@@ -9,7 +9,7 @@ import "strings"
 var DCS struct {
 	Door43PreviewURL string
 	Convert2SBTopics []string
-	// CacheSBArchives keeps converted SB archives per commit, whatever [repository] STREAM_ARCHIVES says:
+	// CacheSBArchives keeps converted SB archives per commit in the [repo-archive] storage, though git archives are streamed:
 	// a conversion costs far more than a "git archive", and /sb/raw/ reads files out of the kept archive.
 	CacheSBArchives bool
 }

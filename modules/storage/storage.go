@@ -184,8 +184,10 @@ var (
 	// RepoAvatars represents repository avatars storage
 	RepoAvatars ObjectStorage = uninitializedStorage
 
-	// RepoArchives represents repository archives storage
+	/*** DCS Customizations ***/
+	// RepoArchives holds the SB archives that sbarchiver caches per commit (upstream removed it in #40284)
 	RepoArchives ObjectStorage = uninitializedStorage
+	/*** END DCS Customizations ***/
 
 	// Packages represents packages storage
 	Packages ObjectStorage = uninitializedStorage
@@ -203,7 +205,7 @@ func Init() error {
 		initAvatars,
 		initRepoAvatars,
 		initLFS,
-		initRepoArchives,
+		initRepoArchives, // DCS Customizations
 		initPackages,
 		initActions,
 	} {
@@ -259,11 +261,14 @@ func initRepoAvatars() (err error) {
 	return err
 }
 
+/*** DCS Customizations ***/
 func initRepoArchives() (err error) {
 	log.Info("Initialising Repository Archive storage with type: %s", setting.RepoArchive.Storage.Type)
 	RepoArchives, err = NewStorage(setting.RepoArchive.Storage.Type, setting.RepoArchive.Storage)
 	return err
 }
+
+/*** END DCS Customizations ***/
 
 func initPackages() (err error) {
 	if !setting.Packages.Enabled {

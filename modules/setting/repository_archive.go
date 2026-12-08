@@ -3,6 +3,9 @@
 
 package setting
 
+// DCS Customizations: upstream removed the [repo-archive] storage with streamed-only git archives
+// (go-gitea/gitea#40284). DCS keeps it for the SB archives that sbarchiver caches per commit.
+
 import "fmt"
 
 var RepoArchive = struct {

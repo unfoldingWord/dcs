@@ -350,6 +350,8 @@ func Download(ctx *context.Context) {
 	}
 }
 
+/*** DCS Customizations ***/
+
 // DownloadSB downloads an SB-converted archive of a repository.
 func DownloadSB(ctx *context.Context) {
 	aReq, err := sbarchiver_service.NewRequest(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, ctx.PathParam("*"))
@@ -364,53 +366,6 @@ func DownloadSB(ctx *context.Context) {
 		return
 	}
 	sbarchiver_service.ServeRepoSBArchive(ctx.Base, ctx.Repo.Repository, aReq)
-}
-
-// InitiateDownload will enqueue an archival request, as needed.  It may submit
-// a request that's already in-progress, but the archiver service will just
-// kind of drop it on the floor if this is the case.
-func InitiateDownload(ctx *context.Context) {
-	if !checkDownloadTokenScope(ctx) {
-		return
-	}
-
-	paths := ctx.FormStrings("path")
-	if setting.Repository.StreamArchives || len(paths) > 0 {
-		ctx.JSON(http.StatusOK, map[string]any{
-			"complete": true,
-		})
-		return
-	}
-	aReq, err := archiver_service.NewRequest(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, ctx.PathParam("*"), paths)
-	if err != nil {
-		ctx.HTTPError(http.StatusBadRequest, "invalid archive request")
-		return
-	}
-	if aReq == nil {
-		ctx.HTTPError(http.StatusNotFound)
-		return
-	}
-
-	archiver, err := repo_model.GetRepoArchiver(ctx, aReq.Repo.ID, aReq.Type, aReq.CommitID)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	if archiver == nil || archiver.Status != repo_model.ArchiverReady {
-		if err := archiver_service.StartArchive(aReq); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-	}
-
-	var completed bool
-	if archiver != nil && archiver.Status == repo_model.ArchiverReady {
-		completed = true
-	}
-
-	ctx.JSON(http.StatusOK, map[string]any{
-		"complete": completed,
-	})
 }
 
 // InitiateDownloadSB enqueues an SB archival request if needed.
@@ -459,6 +414,8 @@ func InitiateDownloadSB(ctx *context.Context) {
 		"complete": completed,
 	})
 }
+
+/*** END DCS Customizations ***/
 
 // SearchRepo repositories via options
 func SearchRepo(ctx *context.Context) {

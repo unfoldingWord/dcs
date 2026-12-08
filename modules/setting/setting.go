@@ -151,7 +151,12 @@ func loadCommonSettingsFrom(cfg ConfigProvider) error {
 		return err
 	}
 	loadUIFrom(cfg)
-	loadDCSFrom(cfg) // DCS Customizations
+	/*** DCS Customizations ***/
+	loadDCSFrom(cfg)
+	if err := loadRepoArchiveFrom(cfg); err != nil { // storage for the cached SB archives
+		return err
+	}
+	/*** END DCS Customizations ***/
 	loadAdminFrom(cfg)
 	loadAPIFrom(cfg)
 	loadMetricsFrom(cfg)

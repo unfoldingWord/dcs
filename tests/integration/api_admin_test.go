@@ -153,7 +153,7 @@ func TestAPIAdminAccessAndSSHKeys(t *testing.T) {
 			/*** DCS Customizations ***/
 			// Verify DCS-specific cron tasks are registered, regardless of total count
 			// (total varies based on whether Actions is enabled in the test environment)
-			dcsTasks := []string{"update_metadata", "update_user_metadata", "load_schemas", "convert2sb"}
+			dcsTasks := []string{"update_metadata", "update_user_metadata", "load_schemas", "convert2sb", "archive_cleanup", "delete_repo_archives"}
 			cronNames := make([]string, len(crons))
 			for i, c := range crons {
 				cronNames[i] = c.Name
@@ -169,10 +169,7 @@ func TestAPIAdminAccessAndSSHKeys(t *testing.T) {
 
 			now := time.Now()
 			token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteAdmin)
-			// Archive cleanup is harmless, because in the test environment there are none
-			// and is thus an NOOP operation and therefore doesn't interfere with any other
-			// tests.
-			req := NewRequest(t, "POST", "/api/v1/admin/cron/archive_cleanup").
+			req := NewRequest(t, "POST", "/api/v1/admin/cron/deleted_branches_cleanup").
 				AddTokenAuth(token)
 			MakeRequest(t, req, http.StatusNoContent)
 
@@ -184,7 +181,7 @@ func TestAPIAdminAccessAndSSHKeys(t *testing.T) {
 			crons := DecodeJSON(t, resp, []api.Cron{})
 
 			for _, cron := range crons {
-				if cron.Name == "archive_cleanup" {
+				if cron.Name == "deleted_branches_cleanup" {
 					assert.True(t, now.Before(cron.Prev))
 				}
 			}

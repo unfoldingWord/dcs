@@ -26,7 +26,7 @@ import {initAdminCommon} from './features/admin/common.ts';
 import {initRepoCodeView} from './features/repo-code.ts';
 import {initSshKeyFormParser} from './features/sshkey-helper.ts';
 import {initUserSettings} from './features/user-settings.ts';
-import {initRepoActivityTopAuthorsChart, initRepoArchiveLinks} from './features/repo-common.ts';
+import {initRepoActivityTopAuthorsChart} from './features/repo-common.ts';
 import {initRepoMigrationStatusChecker} from './features/repo-migrate.ts';
 import {initRepoDiffView} from './features/repo-diff.ts';
 import {initOrgTeam} from './features/org-team.ts';
@@ -80,6 +80,7 @@ import {initDCSHealthcheckDashboard} from './features/dcs-hc-dash.ts';
 import {initDCSUsfmDownload} from './features/dcs-usfm-download.ts';
 import {initDCSCatalogSearch} from './features/dcs-catalog-search.ts';
 import {initDCSSearchBuilder} from './features/dcs-search-builder.ts';
+import {initDCSSBArchiveLinks} from './features/dcs-sb-archive-links.ts';
 /** END DCS Customizations **/
 
 const initStartTime = performance.now();
@@ -133,7 +134,6 @@ const initPerformanceTracer = callInitFunctions([
   initOrgTeam,
 
   initRepoActivityTopAuthorsChart,
-  initRepoArchiveLinks,
   initRepoBranchButton,
   initRepoCodeView,
   initBranchSelectorTabs,
@@ -190,6 +190,7 @@ const initPerformanceTracer = callInitFunctions([
   initDCSUsfmDownload,
   initDCSCatalogSearch,
   initDCSSearchBuilder,
+  initDCSSBArchiveLinks,
   /** END DCS Customizations **/
 ]);
 

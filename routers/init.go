@@ -52,8 +52,7 @@ import (
 	pull_service "gitea.dev/services/pull"
 	release_service "gitea.dev/services/release"
 	repo_service "gitea.dev/services/repository"
-	"gitea.dev/services/repository/archiver"
-	"gitea.dev/services/repository/sbarchiver"
+	"gitea.dev/services/repository/sbarchiver" // DCS Customizations
 	"gitea.dev/services/task"
 	"gitea.dev/services/uinotification"
 	user_service "gitea.dev/services/user"
@@ -133,8 +132,7 @@ func InitWebInstalled(ctx context.Context) {
 	mustInit(cache.Init)
 	mustInit(feed_service.Init)
 	mustInit(uinotification.Init)
-	mustInitCtx(ctx, archiver.Init)
-	mustInitCtx(ctx, sbarchiver.Init)
+	mustInitCtx(ctx, sbarchiver.Init) // DCS Customizations
 
 	external.RegisterRenderers()
 	markup.Init(markup_service.FormalRenderHelperFuncs())
