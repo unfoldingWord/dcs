@@ -29,6 +29,7 @@ import (
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+	convert2sb_service "gitea.dev/services/convert2sb"
 	"gitea.dev/tests"
 
 	"github.com/santhosh-tekuri/jsonschema/v5"
@@ -503,6 +504,11 @@ type sbRevision struct {
 	Timestamp string `json:"timestamp"`
 }
 
+// sbRevisionOf is how metadata.json names the head commit of branch
+func sbRevisionOf(branch api.Branch) sbRevision {
+	return sbRevision{Revision: branch.Commit.ID, Timestamp: branch.Commit.Timestamp.UTC().Format("2006-01-02T15:04:05.000Z")}
+}
+
 // TestDCSAPIRepoSBUpstream checks that a TWL burrito records the commit of the Translation Words repo whose
 // articles it carries, as identification.upstream in metadata.json.
 func TestDCSAPIRepoSBUpstream(t *testing.T) {
@@ -587,6 +593,33 @@ projects:
 		metadata = sbMetadata(t, resp.Body.Bytes())
 		assert.Contains(t, metadata.Identification.Primary["dcs"], "user2/repo1-renamed")
 		assert.Contains(t, metadata.Identification.Upstream["dcs"][0], "user2/en_tw")
+
+		// The burrito convert2sb pushes to main records the same, at the converted commit's time
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/user/repos", &api.CreateRepoOption{
+			Name: "en_twl", AutoInit: true, Readme: "Default", DefaultBranch: "master",
+		}).AddTokenAuth(token), http.StatusCreated)
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/en_twl/contents", &api.ChangeFilesOptions{
+			FileOptions: api.FileOptions{BranchName: "master", Message: "Add links"},
+			Files: []*api.ChangeFileOperation{
+				{Operation: "create", Path: "manifest.yaml", ContentBase64: base64.StdEncoding.EncodeToString([]byte(manifest))},
+				{Operation: "create", Path: "twl_TIT.tsv", ContentBase64: base64.StdEncoding.EncodeToString([]byte(links))},
+			},
+		}).AddTokenAuth(token), http.StatusCreated)
+		var twlBranch, mainBranch, mainAgain api.Branch
+		DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/en_twl/branches/master"), http.StatusOK), &twlBranch)
+		twlRepo, err := repo_model.GetRepositoryByOwnerAndName(t.Context(), "user2", "en_twl")
+		require.NoError(t, err)
+		require.NoError(t, convert2sb_service.ForBranch(t.Context(), twlRepo, "master"))
+		resp = MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/en_twl/raw/metadata.json?ref=main"), http.StatusOK)
+		metadata = sbMetadata(t, resp.Body.Bytes())
+		assert.Equal(t, map[string]sbRevision{"user2/en_twl": sbRevisionOf(twlBranch)}, metadata.Identification.Primary["dcs"])
+		assert.Equal(t, []map[string]sbRevision{{"user2/en_tw": sbRevisionOf(twBranch)}}, metadata.Identification.Upstream["dcs"])
+
+		// So the same commits convert to the same bytes, and converting them again commits nothing
+		DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/en_twl/branches/main"), http.StatusOK), &mainBranch)
+		require.NoError(t, convert2sb_service.ForBranch(t.Context(), twlRepo, "master"))
+		DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/en_twl/branches/main"), http.StatusOK), &mainAgain)
+		assert.Equal(t, mainBranch.Commit.ID, mainAgain.Commit.ID)
 	})
 }
 
