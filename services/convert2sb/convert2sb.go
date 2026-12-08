@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	repo_model "gitea.dev/models/repo"
@@ -116,13 +117,21 @@ func ForBranch(ctx context.Context, repo *repo_model.Repository, branchName stri
 	if err := cloneAtRef(ctx, gitrepo.RepoLocalPath(repo.CodeStorageRepo()), branchName, cloneDir); err != nil {
 		return fmt.Errorf("clone at branch %s: %w", branchName, err)
 	}
+	// Read from the clone, as the branch may have moved on since. rc2sb can't detect it itself:
+	// rcDir's origin is a local path, and a ts or tc conversion leaves rcDir no .git
+	commit, err := clonedCommit(ctx, cloneDir)
+	if err != nil {
+		return fmt.Errorf("read the commit cloned from branch %s: %w", branchName, err)
+	}
 
 	// Step 1b: For ts repos, convert ts -> RC so the RC -> SB pipeline below applies unchanged.
+	var twSourceUpstream []rc2sb.Upstream
 	if isTS {
-		twSourceDir, err := prepareTsTWSourceDir(ctx, tmpDir, repo, dm)
+		twSourceDir, upstream, err := prepareTsTWSourceDir(ctx, tmpDir, repo, dm)
 		if err != nil {
 			return fmt.Errorf("prepareTsTWSourceDir: %w", err)
 		}
+		twSourceUpstream = upstream
 		rep := ts2rc.Convert(ctx, cloneDir, rcDir, ts2rc.Options{TWSourceDir: twSourceDir})
 		if !rep.OK {
 			return fmt.Errorf("ts2rc.Convert: %s", rep.Error)
@@ -152,23 +161,9 @@ func ForBranch(ctx context.Context, repo *repo_model.Repository, branchName stri
 	// For TWL repos: returns a path to the TW clone; passed to rc2sb as PayloadPath.
 	// For TW repos:  copies the TWL clone directly into rcDir/<lang>_twl/ so the
 	//                library can auto-detect it from inDir; returns "".
-	payloadPath, err := preparePayloadPath(ctx, tmpDir, rcDir, repo, dm)
+	payloadPath, payloadUpstream, err := preparePayloadPath(ctx, tmpDir, rcDir, repo, dm)
 	if err != nil {
 		return fmt.Errorf("preparePayloadPath: %w", err)
-	}
-
-	// Resolve the source branch commit; recorded as the SB revision so the burrito
-	// identifies exactly which state of the repo was converted. Passed explicitly
-	// because rcDir's origin is a local path (and ts conversions have no .git),
-	// so the library cannot detect the repo identity itself.
-	gitRepo, err := git.OpenRepository(ctx, repo)
-	if err != nil {
-		return fmt.Errorf("OpenRepository: %w", err)
-	}
-	commitID, err := gitRepo.ConvertToGitID(ctx, branchName)
-	gitRepo.Close()
-	if err != nil {
-		return fmt.Errorf("resolve branch %s: %w", branchName, err)
 	}
 
 	// Step 3: Run rc2sb conversion
@@ -178,7 +173,9 @@ func ForBranch(ctx context.Context, repo *repo_model.Repository, branchName stri
 		Owner:       repo.OwnerName,                          // e.g. "unfoldingWord"
 		RepoName:    repo.Name,                               // e.g. "en_tw"
 		DCSURL:      strings.TrimSuffix(setting.AppURL, "/"), // AppURL always has a "/" suffix
-		Revision:    commitID.String(),                       // branch-head SHA being converted
+		Revision:    commit.ID.String(),
+		Timestamp:   commit.Committer.When,                            // not the conversion's time, so the same commits convert to the same bytes
+		Upstream:    slices.Concat(payloadUpstream, twSourceUpstream), // in the order an SB download lists them
 	})
 	if err != nil {
 		return fmt.Errorf("rc2sb.Convert: %w", err)
@@ -448,10 +445,11 @@ func getConversionDM(ctx context.Context, repo *repo_model.Repository) *repo_mod
 // it directly into rcDir/<lang>_twl/ so the rc2sb library can auto-detect it from inDir
 // (the same pattern the TWL handler uses to auto-detect <lang>_tw/). Returns "".
 //
-// Returns ("", nil) when no payload is needed.
-func preparePayloadPath(ctx context.Context, tmpDir, rcDir string, repo *repo_model.Repository, dm *repo_model.Door43Metadata) (string, error) {
+// Either way it also returns the partner commit cloned, for identification.upstream in metadata.json.
+// Returns ("", nil, nil) when no payload is needed.
+func preparePayloadPath(ctx context.Context, tmpDir, rcDir string, repo *repo_model.Repository, dm *repo_model.Door43Metadata) (string, []rc2sb.Upstream, error) {
 	if dm == nil || dm.Language == "" {
-		return "", nil
+		return "", nil, nil
 	}
 
 	var payloadRepoName string
@@ -463,51 +461,55 @@ func preparePayloadPath(ctx context.Context, tmpDir, rcDir string, repo *repo_mo
 		payloadRepoName = dm.Language + "_twl"
 		isTWRepo = true
 	default:
-		return "", nil
+		return "", nil, nil
 	}
 
 	payloadRepo, err := repo_model.GetRepositoryByOwnerAndName(ctx, repo.OwnerName, payloadRepoName)
 	if err != nil {
 		if repo_model.IsErrRepoNotExist(err) {
-			return "", nil
+			return "", nil, nil
 		}
-		return "", fmt.Errorf("GetRepositoryByOwnerAndName(%s): %w", payloadRepoName, err)
+		return "", nil, fmt.Errorf("GetRepositoryByOwnerAndName(%s): %w", payloadRepoName, err)
 	}
 
 	payloadGitRepo, err := git.OpenRepository(ctx, payloadRepo)
 	if err != nil {
-		return "", fmt.Errorf("OpenRepository(%s): %w", payloadRepo.FullName(), err)
+		return "", nil, fmt.Errorf("OpenRepository(%s): %w", payloadRepo.FullName(), err)
 	}
 	defer payloadGitRepo.Close()
 
 	commitID, err := payloadGitRepo.ConvertToGitID(ctx, payloadRepo.DefaultBranch)
 	if err != nil {
-		return "", fmt.Errorf("resolve %s default branch: %w", payloadRepo.FullName(), err)
+		return "", nil, fmt.Errorf("resolve %s default branch: %w", payloadRepo.FullName(), err)
 	}
 
 	payloadDir := filepath.Join(tmpDir, "payload")
 	if err := cloneAtRef(ctx, gitrepo.RepoLocalPath(payloadRepo.CodeStorageRepo()), payloadRepo.DefaultBranch, payloadDir); err != nil {
 		_ = util.RemoveAllWithRetry(payloadDir)
 		if err := git.Clone(ctx, gitrepo.RepoLocalPath(payloadRepo.CodeStorageRepo()), payloadDir, git.CloneRepoOptions{Quiet: true}); err != nil {
-			return "", fmt.Errorf("clone payload repo %s: %w", payloadRepo.FullName(), err)
+			return "", nil, fmt.Errorf("clone payload repo %s: %w", payloadRepo.FullName(), err)
 		}
 		_, _, checkoutErr := gitcmd.NewCommand("checkout", "--detach").AddDynamicArguments(commitID.String()).
 			WithDir(payloadDir).RunStdString(ctx)
 		if checkoutErr != nil {
-			return "", fmt.Errorf("checkout %s commit: %w", payloadRepo.FullName(), checkoutErr)
+			return "", nil, fmt.Errorf("checkout %s commit: %w", payloadRepo.FullName(), checkoutErr)
 		}
+	}
+	upstream, err := upstreamRevision(ctx, payloadRepo, payloadDir)
+	if err != nil {
+		return "", nil, err
 	}
 
 	if isTWRepo {
 		// Copy the TWL clone into rcDir/<lang>_twl/ so the library auto-detects it in inDir.
 		destDir := filepath.Join(rcDir, payloadRepoName)
 		if err := copyDir(payloadDir, destDir); err != nil {
-			return "", fmt.Errorf("copy TWL payload into rcDir: %w", err)
+			return "", nil, fmt.Errorf("copy TWL payload into rcDir: %w", err)
 		}
-		return "", nil
+		return "", []rc2sb.Upstream{upstream}, nil
 	}
 
-	return payloadDir, nil
+	return payloadDir, []rc2sb.Upstream{upstream}, nil
 }
 
 // tsTWSourceOwners are tried in order when locating a canonical en_tw repo. ts2rc uses it
@@ -515,12 +517,13 @@ func preparePayloadPath(ctx context.Context, tmpDir, rcDir string, repo *repo_mo
 var tsTWSourceOwners = []string{"unfoldingWord", "Door43-Catalog"}
 
 // prepareTsTWSourceDir clones a canonical en_tw repo into tmpDir/tw-source for ts
-// Translation Words conversions and returns its path. Returns ("", nil) when the repo
+// Translation Words conversions and returns its path, with the en_tw commit cloned for
+// identification.upstream in metadata.json. Returns ("", nil, nil) when the repo
 // is not a ts TW repo or no canonical en_tw repo exists on this server — ts2rc then
 // falls back to writing articles under bible/other/ with a warning.
-func prepareTsTWSourceDir(ctx context.Context, tmpDir string, repo *repo_model.Repository, dm *repo_model.Door43Metadata) (string, error) {
+func prepareTsTWSourceDir(ctx context.Context, tmpDir string, repo *repo_model.Repository, dm *repo_model.Door43Metadata) (string, []rc2sb.Upstream, error) {
 	if dm == nil || dm.Subject != "Translation Words" {
-		return "", nil
+		return "", nil, nil
 	}
 
 	for _, owner := range tsTWSourceOwners {
@@ -529,15 +532,38 @@ func prepareTsTWSourceDir(ctx context.Context, tmpDir string, repo *repo_model.R
 			if repo_model.IsErrRepoNotExist(err) {
 				continue
 			}
-			return "", fmt.Errorf("GetRepositoryByOwnerAndName(%s/en_tw): %w", owner, err)
+			return "", nil, fmt.Errorf("GetRepositoryByOwnerAndName(%s/en_tw): %w", owner, err)
 		}
 		twSourceDir := filepath.Join(tmpDir, "tw-source")
 		if err := cloneAtRef(ctx, gitrepo.RepoLocalPath(twRepo.CodeStorageRepo()), twRepo.DefaultBranch, twSourceDir); err != nil {
-			return "", fmt.Errorf("clone TW source repo %s: %w", twRepo.FullName(), err)
+			return "", nil, fmt.Errorf("clone TW source repo %s: %w", twRepo.FullName(), err)
 		}
-		return twSourceDir, nil
+		upstream, err := upstreamRevision(ctx, twRepo, twSourceDir)
+		if err != nil {
+			return "", nil, err
+		}
+		return twSourceDir, []rc2sb.Upstream{upstream}, nil
 	}
 
 	log.Warn("Convert2SB: no canonical en_tw repo found for TW category lookup; %s articles will fall back to bible/other/", repo.FullName())
-	return "", nil
+	return "", nil, nil
+}
+
+// clonedCommit returns the commit checked out in the clone at dir
+func clonedCommit(ctx context.Context, dir string) (*git.Commit, error) {
+	gitRepo, err := git.OpenRepositoryLocal(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	defer gitRepo.Close()
+	return gitRepo.GetCommit(ctx, "HEAD")
+}
+
+// upstreamRevision names the commit of repo cloned at dir, for identification.upstream in metadata.json
+func upstreamRevision(ctx context.Context, repo *repo_model.Repository, dir string) (rc2sb.Upstream, error) {
+	commit, err := clonedCommit(ctx, dir)
+	if err != nil {
+		return rc2sb.Upstream{}, fmt.Errorf("read the commit cloned from %s: %w", repo.FullName(), err)
+	}
+	return rc2sb.Upstream{Owner: repo.OwnerName, RepoName: repo.Name, Revision: commit.ID.String(), Timestamp: commit.Committer.When}, nil
 }
