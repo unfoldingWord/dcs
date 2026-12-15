@@ -5,7 +5,6 @@ package convert2sb
 
 import (
 	"context"
-	"strings"
 
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
@@ -71,8 +70,7 @@ func (n *convert2sbNotifier) RepoTopicsChanged(ctx context.Context, doer *user_m
 		return
 	}
 
-	// Reload the repo so repo.Topics reflects the just-saved topic list (the in-memory
-	// object passed by the router was loaded before the topic update).
+	// The router's repo was loaded before the topic update
 	freshRepo, err := repo_model.GetRepositoryByID(ctx, repo.ID)
 	if err != nil {
 		log.Error("Convert2SB notifier: GetRepositoryByID failed for repo ID %d: %v", repo.ID, err)
@@ -82,27 +80,30 @@ func (n *convert2sbNotifier) RepoTopicsChanged(ctx context.Context, doer *user_m
 	log.Info("Convert2SB notifier: topics changed for %s, checking qualification", freshRepo.FullName())
 
 	// Case 1: "sbfirst" topic — bypass CONVERT2SB_TOPICS, but still require RC or ts on master.
-	for _, t := range freshRepo.Topics {
-		if strings.EqualFold(t, sbFirstTopic) {
-			if freshRepo.DefaultBranch != "master" {
-				log.Info("Convert2SB notifier: %s has %q topic but default branch is %q, skipping",
-					freshRepo.FullName(), sbFirstTopic, freshRepo.DefaultBranch)
-				return
-			}
-			hasConvertible, err := repo_model.HasDefaultBranchConvertibleMetadata(ctx, freshRepo.ID)
-			if err != nil {
-				log.Warn("Convert2SB notifier: HasDefaultBranchConvertibleMetadata failed for %s: %v", freshRepo.FullName(), err)
-				return
-			}
-			if !hasConvertible {
-				log.Info("Convert2SB notifier: %s has %q topic but is not an RC or ts repo, skipping",
-					freshRepo.FullName(), sbFirstTopic)
-				return
-			}
-			log.Info("Convert2SB notifier: spawning async conversion for %s (sbfirst topic)", freshRepo.FullName())
-			spawnConversion(freshRepo)
+	hasSBFirst, err := repo_model.HasAnyTopic(ctx, freshRepo.ID, []string{sbFirstTopic})
+	if err != nil {
+		log.Warn("Convert2SB notifier: HasAnyTopic failed for %s: %v", freshRepo.FullName(), err)
+		return
+	}
+	if hasSBFirst {
+		if freshRepo.DefaultBranch != "master" {
+			log.Info("Convert2SB notifier: %s has %q topic but default branch is %q, skipping",
+				freshRepo.FullName(), sbFirstTopic, freshRepo.DefaultBranch)
 			return
 		}
+		hasConvertible, err := repo_model.HasDefaultBranchConvertibleMetadata(ctx, freshRepo.ID)
+		if err != nil {
+			log.Warn("Convert2SB notifier: HasDefaultBranchConvertibleMetadata failed for %s: %v", freshRepo.FullName(), err)
+			return
+		}
+		if !hasConvertible {
+			log.Info("Convert2SB notifier: %s has %q topic but is not an RC or ts repo, skipping",
+				freshRepo.FullName(), sbFirstTopic)
+			return
+		}
+		log.Info("Convert2SB notifier: spawning async conversion for %s (sbfirst topic)", freshRepo.FullName())
+		spawnConversion(freshRepo)
+		return
 	}
 
 	// Case 2: a CONVERT2SB_TOPICS topic — full qualification check.

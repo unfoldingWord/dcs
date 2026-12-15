@@ -48,8 +48,12 @@ func RepoQualifiesForConversion(ctx context.Context, repo *repo_model.Repository
 		return false, nil
 	}
 
-	if !repoHasQualifyingTopic(repo) {
-		log.Debug("Convert2SB: %s does not qualify — no qualifying topic (has: %v)", repo.FullName(), repo.Topics)
+	hasTopic, err := repo_model.HasAnyTopic(ctx, repo.ID, setting.DCS.Convert2SBTopics)
+	if err != nil {
+		return false, fmt.Errorf("HasAnyTopic: %w", err)
+	}
+	if !hasTopic {
+		log.Debug("Convert2SB: %s does not qualify — none of the topics %v", repo.FullName(), setting.DCS.Convert2SBTopics)
 		return false, nil
 	}
 
@@ -65,18 +69,6 @@ func RepoQualifiesForConversion(ctx context.Context, repo *repo_model.Repository
 
 	log.Info("Convert2SB: %s qualifies for conversion", repo.FullName())
 	return true, nil
-}
-
-// repoHasQualifyingTopic checks if repo.Topics contains at least one qualifying topic.
-func repoHasQualifyingTopic(repo *repo_model.Repository) bool {
-	for _, topic := range repo.Topics {
-		for _, qt := range setting.DCS.Convert2SBTopics {
-			if strings.EqualFold(topic, qt) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // ForBranch converts an rc, ts, or tc repo at the HEAD of the given branch to SB format
