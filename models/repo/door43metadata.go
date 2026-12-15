@@ -1148,6 +1148,28 @@ func HasDefaultBranchConvertibleMetadata(ctx context.Context, repoID int64) (boo
 		Exist()
 }
 
+// HasAnyTopic returns true if the repo has at least one of the topics. It reads the
+// repo_topic table rather than the repository.topics column, a copy that a topic linked
+// outside Gitea's topic functions leaves stale.
+func HasAnyTopic(ctx context.Context, repoID int64, topics []string) (bool, error) {
+	if len(topics) == 0 {
+		return false, nil
+	}
+	return db.GetEngine(ctx).
+		Table("repo_topic").
+		Join("INNER", "topic", "topic.id = repo_topic.topic_id").
+		Where(builder.Eq{"repo_topic.repo_id": repoID}.And(anyTopicNameCond(topics))).
+		Exist()
+}
+
+func anyTopicNameCond(topics []string) builder.Cond {
+	lowerTopics := make([]any, len(topics))
+	for i, t := range topics {
+		lowerTopics[i] = strings.ToLower(t) // topics are stored lowercase
+	}
+	return builder.In("topic.name", lowerTopics...)
+}
+
 // GetReposQualifiedForSBConversion returns all repos that qualify for SB conversion:
 // non-archived, non-private, default_branch = "master", have a door43_metadata row for their
 // default branch with metadata_type = "rc", "ts", or "tc", and have at least one topic from
@@ -1157,17 +1179,11 @@ func GetReposQualifiedForSBConversion(ctx context.Context, topics []string) ([]*
 		return nil, nil
 	}
 
-	// Topics are always stored lowercase; lowercase inputs for safe matching
-	lowerTopics := make([]any, len(topics))
-	for i, t := range topics {
-		lowerTopics[i] = strings.ToLower(t)
-	}
-
 	// Subquery: repo IDs that have at least one qualifying topic
 	topicSubQ := builder.Select("repo_topic.repo_id").
 		From("repo_topic").
 		Join("INNER", "topic", "topic.id = repo_topic.topic_id").
-		Where(builder.In("topic.name", lowerTopics...)).
+		Where(anyTopicNameCond(topics)).
 		GroupBy("repo_topic.repo_id")
 
 	// Subquery: repo IDs with a default-branch DM whose metadata_type is "rc", "ts", or "tc"
