@@ -234,8 +234,9 @@ func ForBranch(ctx context.Context, repo *repo_model.Repository, branchName stri
 	// and Door43Metadata is processed for the new main branch
 	env := repo_module.PushingEnvironment(doer, repo)
 	if err := git.PushFromLocal(ctx, workDir, repo.CodeStorageRepo(), git.PushOptions{
-		Branch: "main",
-		Env:    env,
+		FromCommit: git.BranchPrefix + "main",
+		ToRefName:  git.BranchPrefix + "main",
+		Env:        env,
 	}); err != nil {
 		return fmt.Errorf("git push: %w", err)
 	}
