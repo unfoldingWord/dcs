@@ -651,6 +651,7 @@ var (
 		/*** DCS Customizations ***/
 		"about",
 		"catalog",
+		"lang",
 		"tools",
 		/*** END DCS Customizations ***/
 
