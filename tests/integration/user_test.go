@@ -208,6 +208,7 @@ func testRenameReservedUsername(t *testing.T) {
 		/*** DCS Customizations ***/
 		"about",
 		"catalog",
+		"lang",
 		"tools",
 		/*** END DCS Customizations ***/
 

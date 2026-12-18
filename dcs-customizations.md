@@ -16,7 +16,7 @@ This document catalogs every DCS modification to existing Gitea files. New DCS-o
 | File | Description | Risk | Depends On |
 | ------ | ------------- | ------ | ------------ |
 | `models/repo/repo.go` | LatestProdDM, LatestPreprodDM, DefaultBranchDM, RepoDM on Repository | HIGH | models/repo/door43metadata.go |
-| `models/user/user.go` | RepoLanguages, RepoSubjects, RepoMetadataTypes on User (JSON TEXT columns) | MEDIUM | - |
+| `models/user/user.go` | RepoLanguages, RepoSubjects, RepoMetadataTypes on User (JSON TEXT columns); reserved usernames about/catalog/lang/tools | MEDIUM | - |
 | `modules/structs/repo.go` | 18 DCS fields (MetadataType through HealthcheckURL) on Repository API struct | MEDIUM | modules/structs/catalog.go |
 | `modules/structs/org.go` | RepoLanguages, RepoSubjects, RepoMetadataTypes on Organization | MEDIUM | - |
 | `modules/structs/user.go` | RepoLanguages, RepoSubjects, RepoMetadataTypes on User API struct | MEDIUM | - |
